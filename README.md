@@ -1,15 +1,11 @@
 # Weft PDF Revisions
 
-Keep your editable reMarkable handwriting when someone sends a new PDF. Open the revision in Obsidian. Weft carries notes onto unchanged pages, even when those pages move. You decide what to carry onto rewritten pages.
+Carry editable reMarkable handwriting into a revised PDF from your Obsidian vault.
 
-![Comparing the original eight-metre transect with the revised twelve-metre transect in Obsidian](docs/screenshots/review.png)
+Right-click the new PDF and choose **Carry handwriting from Weft**. Pick the synced original. Pages that match exactly once in both drafts carry automatically, even after a reorder. Compare changed pages, choose which notes to keep and click **Save new draft**. The original stays in Weft.
 
-## Set up and use
+**Setup.** Enable the [Obsidian plugin](https://community.obsidian.md/plugins/weft-pdf-revisions). Create a key in Weft’s **Settings → Devices & API keys** and select it with **Link…** on first use. Comparing and saving sends the selected PDF to your relay. [Privacy](https://weft.page/privacy)
 
-1. Enable [Weft PDF Revisions in Obsidian](https://community.obsidian.md/plugins/weft-pdf-revisions). Sync the annotated original to Weft and put the revised PDF in your vault.
-2. Right-click the revised PDF and choose **Carry handwriting from Weft**. On first use, select your relay. Create a key in Weft under **Settings → Devices & API keys**, then use **Link…** to store or select it in Obsidian.
-3. Choose the original and click **Compare**. Exact, unique matches carry automatically. Changed and duplicate pages start skipped. Choose a destination for any notes you want to carry, then click **Save new draft**. Both drafts stay in your Weft library.
+Requires Obsidian 1.11.4+ and a relay with the [revision API](https://github.com/bxff/weft/pull/255) and [personal-key access](https://github.com/bxff/weft/pull/256). Limit per PDF is 32 MiB or 650 pages.
 
-[See the setup and review in screenshots →](docs/walkthrough.md)
-
-Requires Obsidian 1.11.4+ and a Weft relay running the [revision API](https://github.com/bxff/weft/pull/255) with [API-key access](https://github.com/bxff/weft/pull/256). Comparing and saving sends the selected PDF to your relay. [Compatibility and limits](docs/walkthrough.md#compatibility) · [Hosted relay privacy](https://weft.page/privacy)
+[Screenshots](docs/walkthrough.md)
