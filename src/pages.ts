@@ -45,7 +45,7 @@ export class PagePreview {
       if (generation !== this.generation) return false;
       const size = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({ scale: 1100 / Math.max(size.width, size.height) });
-      const canvas = host.ownerDocument.createDocumentFragment().createEl("canvas");
+      const canvas = createFragment().createEl("canvas");
       canvas.width = Math.max(1, Math.ceil(viewport.width));
       canvas.height = Math.max(1, Math.ceil(viewport.height));
       canvas.setAttribute("aria-label", "PDF page " + (index + 1));
@@ -59,6 +59,13 @@ export class PagePreview {
         host.setText(error instanceof Error ? error.message : "Could not display the PDF page.");
       return false;
     }
+  }
+
+  clear(host: HTMLElement): false {
+    this.generation++;
+    this.paint?.cancel();
+    host.empty();
+    return false;
   }
 
   close() {

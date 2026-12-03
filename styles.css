@@ -1,23 +1,41 @@
-.modal.weft-revision {
+.modal.weft-revision-expanded {
   width: min(52rem, 95vw);
+}
+.weft-revision-summary,
+.weft-revision-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--size-4-2);
+}
+.weft-revision-summary [role="status"],
+.weft-revision-choice [role="status"] {
+  color: var(--text-muted);
+}
+.weft-revision-comparison {
+  margin: var(--size-4-4) 0 0;
+  padding: var(--size-4-3) 0 0;
+  min-width: 0;
+  border: none;
+  border-top: 1px solid var(--background-modifier-border);
 }
 .weft-revision-pages {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
   gap: var(--size-4-4);
 }
 .weft-revision-pages > div {
   min-width: 0;
 }
-.weft-revision-pages strong {
-  display: block;
-  margin-block: var(--size-4-2);
-  overflow-wrap: anywhere;
+.weft-revision-pages label {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
 }
 .weft-revision select {
   max-width: 100%;
 }
-.weft-revision-preview {
+.weft-revision-preview:not(:empty) {
   margin-block: var(--size-4-2);
 }
 .weft-revision-preview canvas {
@@ -26,4 +44,13 @@
   max-height: 40vh;
   height: auto;
   object-fit: contain;
+  outline: 1px solid var(--background-modifier-border);
+  outline-offset: -1px;
+}
+.weft-revision-choice button[hidden],
+.weft-revision-comparison[hidden] {
+  display: none;
+}
+.weft-revision-choice {
+  margin-top: var(--size-4-3);
 }
