@@ -262,6 +262,7 @@ export class Review extends Modal {
             this.failure(error);
             this.busy = false;
             if (error instanceof ReviewConflict) {
+              button.setButtonText("Review expired");
               this.contentEl.createEl("button", { text: "Compare again" }).onclick = () => {
                 this.originalPage?.close();
                 this.revisedPage?.close();

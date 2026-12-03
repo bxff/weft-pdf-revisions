@@ -50,7 +50,7 @@ export default class WeftRevisions extends Plugin {
           menu.addItem((item) =>
             item
               .setTitle("Carry handwriting from Weft")
-              .setIcon("pen-line")
+              .setIcon("file-pen-line")
               .onClick(() => this.openReview(file)),
           );
       }),
@@ -65,8 +65,7 @@ export default class WeftRevisions extends Plugin {
       this.setup = setup;
       setup.setTitle("Connect to Weft");
       const controls = setup.contentEl.createDiv();
-      const display = () => connectionSettings(this.app, controls, this, display);
-      display();
+      renderConnection(controls, connectionRows(this));
       new Setting(setup.contentEl).addButton((button) =>
         button
           .setButtonText("Continue")
@@ -114,50 +113,73 @@ class ConnectionTab extends PluginSettingTab {
     super(app, plugin);
   }
 
+  getSettingDefinitions(): ConnectionRow[] {
+    return connectionRows(this.plugin);
+  }
+
+  // Obsidian 1.11 and 1.12 render settings imperatively.
   display() {
-    connectionSettings(this.app, this.containerEl, this.plugin, () => this.display());
+    renderConnection(this.containerEl, this.getSettingDefinitions());
   }
 }
 
-function connectionSettings(
-  app: App,
-  host: HTMLElement,
-  plugin: WeftRevisions,
-  redraw: () => void,
-) {
+interface ConnectionRow {
+  name: string;
+  desc: string;
+  render(setting: Setting): void;
+}
+
+function renderConnection(host: HTMLElement, rows: readonly ConnectionRow[]) {
   host.empty();
-  const current = plugin.connection;
-  const web = current.origin === hostedRelay ? "https://weft.page" : current.origin;
-  let input = current.origin;
-  new Setting(host)
-    .setName("Weft relay")
-    .setDesc("Use the hosted relay or enter your self-hosted relay origin.")
-    .addText((field) =>
-      field.setValue(input).onChange((value) => {
-        input = value.trim();
-      }),
-    )
-    .addButton((button) =>
-      button.setButtonText("Apply").onClick(async () => {
-        try {
-          const origin = relayOrigin(input);
-          if (origin !== current.origin) await plugin.configure({ origin, secret: "" });
-          redraw();
-        } catch {
-          new Notice("Enter an HTTPS relay origin, or use HTTP on localhost.");
-        }
-      }),
-    );
-  const setting = new Setting(host).setName("Weft API key");
-  setting.descEl.appendText("Create a key in ");
-  setting.descEl.createEl("a", {
-    text: "Weft access settings",
-    href: web + "/settings/keys",
-    attr: { target: "_blank", rel: "noopener" },
-  });
-  setting.descEl.appendText(" and select it from Obsidian’s secret storage.");
-  new SecretComponent(app, setting.controlEl).setValue(current.secret).onChange(async (id) => {
-    if (plugin.connection.origin === current.origin)
-      await plugin.configure({ origin: current.origin, secret: id ?? "" });
-  });
+  for (const row of rows) row.render(new Setting(host).setName(row.name).setDesc(row.desc));
+}
+
+function connectionRows(plugin: WeftRevisions): ConnectionRow[] {
+  let secretRow: Setting | undefined;
+  function renderSecret(setting: Setting) {
+    secretRow = setting;
+    const { origin, secret } = plugin.connection;
+    const web = origin === hostedRelay ? "https://weft.page" : origin;
+    setting.descEl.empty();
+    setting.descEl.appendText("Create a key in ");
+    setting.descEl.createEl("a", {
+      text: "Weft access settings",
+      href: web + "/settings/keys",
+      attr: { target: "_blank", rel: "noopener" },
+    });
+    setting.descEl.appendText(" and select it from Obsidian’s secret storage.");
+    setting.controlEl.empty();
+    new SecretComponent(plugin.app, setting.controlEl).setValue(secret).onChange(async (id) => {
+      if (plugin.connection.origin === origin) await plugin.configure({ origin, secret: id ?? "" });
+    });
+  }
+  return [
+    {
+      name: "Weft relay",
+      desc: "Use the hosted relay or enter your self-hosted relay origin.",
+      render(setting) {
+        let input = plugin.connection.origin;
+        setting
+          .addText((field) =>
+            field.setValue(input).onChange((value) => {
+              input = value.trim();
+            }),
+          )
+          .addButton((button) =>
+            button.setButtonText("Apply").onClick(async () => {
+              try {
+                const origin = relayOrigin(input);
+                if (origin !== plugin.connection.origin) {
+                  await plugin.configure({ origin, secret: "" });
+                  if (secretRow) renderSecret(secretRow);
+                }
+              } catch {
+                new Notice("Enter an HTTPS relay origin, or use HTTP on localhost.");
+              }
+            }),
+          );
+      },
+    },
+    { name: "Weft API key", desc: "Select the secret for this relay.", render: renderSecret },
+  ];
 }

@@ -82,6 +82,7 @@ export class Relay {
   }
 
   private async request(path: string, init: RequestInit = {}): Promise<Response> {
+    // Weft supports CORS. requestUrl has no redirect policy or abort signal.
     const response = await fetch(this.origin + "/api/documents" + path, {
       ...init,
       headers: { "x-api-key": this.key },
