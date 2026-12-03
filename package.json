@@ -1,0 +1,16 @@
+{
+  "name": "weft-pdf-revisions",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/main.ts --bundle --external:obsidian --platform=browser --format=cjs --target=es2022 --outfile=main.js",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.16.0",
+    "typescript": "^5.9.3"
+  },
+  "type": "module"
+}
