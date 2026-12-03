@@ -1,7 +1,7 @@
 {
   "id": "weft-pdf-revisions",
   "name": "Weft PDF Revisions",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minAppVersion": "1.11.4",
   "description": "Carry editable reMarkable handwriting into a revised PDF from your vault using Weft.",
   "author": "Musaab Khan",

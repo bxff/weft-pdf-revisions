@@ -22,9 +22,17 @@ export default class WeftRevisions extends Plugin {
   private setup?: Modal;
 
   async onload() {
-    const saved: Partial<Connection> | null = await this.loadData();
-    if (saved?.origin)
-      this.connection = { origin: relayOrigin(saved.origin), secret: saved.secret ?? "" };
+    const saved = (await this.loadData()) as Partial<Connection> | null;
+    if (typeof saved?.origin === "string") {
+      try {
+        this.connection = {
+          origin: relayOrigin(saved.origin),
+          secret: typeof saved.secret === "string" ? saved.secret : "",
+        };
+      } catch {
+        new Notice("The saved Weft relay address is invalid. Reconnect before comparing PDFs.");
+      }
+    }
     this.addSettingTab(new ConnectionTab(this.app, this));
     this.addCommand({
       id: "carry-handwriting",

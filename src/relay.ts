@@ -17,6 +17,10 @@ export function relayOrigin(input: string): string {
   return url.origin;
 }
 
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 export interface Book {
   id: string;
   name: string;
@@ -88,35 +92,39 @@ export class Relay {
       referrerPolicy: "no-referrer",
     });
     if (!response.ok) {
-      const detail = await response.json().catch(() => null);
+      const payload: unknown = await response.json().catch(() => null);
+      const detail =
+        record(payload) && typeof payload.error === "string" ? payload.error : undefined;
       if (response.status === 401)
         throw new Error("Weft rejected the API key. Check the selected secret in settings.");
       if (response.status === 409)
-        throw new ReviewConflict(detail?.error || "The source changed. Compare the drafts again.");
-      if (response.status === 404 && typeof detail?.error !== "string")
+        throw new ReviewConflict(detail || "The source changed. Compare the drafts again.");
+      if (response.status === 404 && !detail)
         throw new Error(
           "The PDF or revision endpoint is unavailable. Check the original and the relay version.",
         );
-      throw new Error(
-        typeof detail?.error === "string" ? detail.error : "Weft returned HTTP " + response.status,
-      );
+      throw new Error(detail ?? "Weft returned HTTP " + response.status);
     }
     return response;
   }
 
   async books(): Promise<Book[]> {
-    const { documents } = await (await this.request("")).json();
-    if (!Array.isArray(documents)) throw new Error("The relay returned an invalid library.");
-    return documents.filter(
-      (d) =>
-        d?.type === "pdf" &&
-        !d.deleted &&
-        d.parent !== "trash" &&
-        typeof d.id === "string" &&
-        typeof d.name === "string" &&
-        Array.isArray(d.pages) &&
-        d.pages.length,
-    );
+    const payload: unknown = await (await this.request("")).json();
+    if (!record(payload) || !Array.isArray(payload.documents))
+      throw new Error("The relay returned an invalid library.");
+    return payload.documents.filter((doc: unknown): doc is Book => {
+      return (
+        record(doc) &&
+        doc.type === "pdf" &&
+        !doc.deleted &&
+        doc.parent !== "trash" &&
+        typeof doc.id === "string" &&
+        typeof doc.name === "string" &&
+        Array.isArray(doc.pages) &&
+        doc.pages.length > 0 &&
+        doc.pages.every((page: unknown) => record(page) && typeof page.id === "string")
+      );
+    });
   }
 
   async preview(book: Book, file: File): Promise<Preview> {
@@ -124,7 +132,7 @@ export class Relay {
       method: "POST",
       body: file,
     });
-    const plan: Preview = await response.json();
+    const plan = (await response.json()) as Preview;
     checkPreview(plan, book);
     return plan;
   }
@@ -149,11 +157,15 @@ export class Relay {
     const form = new FormData();
     form.set("pdf", file);
     form.set("choices", JSON.stringify(choices));
-    const response = await this.request("/" + encodeURIComponent(book.id) + "/revision?" + params, {
-      method: "POST",
-      body: form,
-    });
-    const { id } = await response.json();
+    const response = await this.request(
+      "/" + encodeURIComponent(book.id) + "/revision?" + params.toString(),
+      {
+        method: "POST",
+        body: form,
+      },
+    );
+    const receipt: unknown = await response.json();
+    const id = record(receipt) ? receipt.id : undefined;
     if (typeof id !== "string" || !id || id === book.id)
       throw new Error("Weft did not confirm a new draft.");
     return id;

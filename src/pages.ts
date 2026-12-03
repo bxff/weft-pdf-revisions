@@ -11,6 +11,10 @@ interface LoadingTask {
   destroy(): Promise<void>;
 }
 
+interface PdfLibrary {
+  getDocument(options: { data: ArrayBuffer; isEvalSupported: false }): LoadingTask;
+}
+
 export class PagePreview {
   private task?: LoadingTask;
   private document?: Promise<Awaited<LoadingTask["promise"]>>;
@@ -20,9 +24,9 @@ export class PagePreview {
   constructor(private readonly bytes: () => Promise<ArrayBuffer>) {}
 
   private async load() {
-    const [pdf, data] = await Promise.all([loadPdfJs(), this.bytes()]);
+    const [pdf, data] = await Promise.all([loadPdfJs() as Promise<PdfLibrary>, this.bytes()]);
     if (this.closed) throw new Error("Review closed.");
-    this.task = pdf.getDocument({ data, isEvalSupported: false }) as LoadingTask;
+    this.task = pdf.getDocument({ data, isEvalSupported: false });
     return this.task.promise;
   }
 
