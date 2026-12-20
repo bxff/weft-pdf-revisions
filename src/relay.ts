@@ -1,5 +1,8 @@
+import type { Library } from "../.weft/device/revisions/client";
+
 export const hostedRelay = "https://api.weft.page";
-export const maxBytes = 32 * 1024 * 1024;
+export const maxBytes = 128 * 1024 * 1024;
+export const maxPages = 650;
 
 export function relayOrigin(input: string): string {
   const url = new URL(input);
@@ -17,158 +20,184 @@ export function relayOrigin(input: string): string {
   return url.origin;
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+export function webOrigin(origin: string) {
+  return origin === hostedRelay ? "https://weft.page" : origin;
 }
 
 export interface Book {
   id: string;
   name: string;
-  pages: { id: string }[];
-}
-export interface Preview {
-  matches: (number | null)[];
-  pageCount: number;
-  pageIds: string[];
-  oldIndices: (number | null)[];
-  oldSourceSha256: string;
-  token: string;
-  unavailable: boolean[];
+  parent: string;
+  label: string;
+  unavailable: boolean;
 }
 
-export function checkPreview(plan: Preview, book: Book): void {
-  const count = book.pages.length;
-  if (
-    !count ||
-    !Number.isInteger(plan.pageCount) ||
-    plan.pageCount < 1 ||
-    plan.pageCount > 650 ||
-    ![plan.token, plan.oldSourceSha256].every(
-      (s) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s),
-    ) ||
-    ![plan.pageIds, plan.matches, plan.oldIndices, plan.unavailable].every(
-      (a) => Array.isArray(a) && a.length === count,
-    ) ||
-    !plan.pageIds.every((id, i) => id === book.pages[i].id) ||
-    !plan.oldIndices.every((n) => n === null || (Number.isInteger(n) && n >= 0 && n < 650)) ||
-    !plan.unavailable.every((b) => typeof b === "boolean") ||
-    !plan.matches.every(
-      (n, i) =>
-        n === null ||
-        (Number.isInteger(n) &&
-          n >= 0 &&
-          n < plan.pageCount &&
-          !plan.unavailable[i] &&
-          plan.oldIndices[i] !== null),
-    ) ||
-    new Set(plan.matches.filter((n) => n !== null)).size !==
-      plan.matches.filter((n) => n !== null).length
-  ) {
-    throw new Error("The original page list or comparison changed. Reopen the review.");
+export interface Page {
+  id: string;
+  fileIndex: number | null;
+  marked: boolean;
+  name?: string;
+}
+
+export interface Original {
+  revision: string;
+  pages: Page[];
+  bytes: Uint8Array;
+}
+
+export interface Draft {
+  source: Book;
+  revision: string;
+  id: string;
+  file: File;
+  count: number;
+  landscape: boolean;
+}
+
+// Use folder paths first. Only show IDs for duplicate names in the same folder.
+export function pdfs(entries: ReturnType<Library["list"]>): Book[] {
+  const folders = new Map(
+    entries.filter((e) => e.kind === "folder").map((e) => [e.document, e.metadata]),
+  );
+  const counts = new Map<string, number>();
+  const books = entries
+    .filter((e) => e.kind === "pdf")
+    .map((entry) => {
+      const name: string = entry.metadata.visibleName;
+      const parent: string = entry.metadata.parent || "";
+      const path = [name];
+      const seen = new Set<string>();
+      let id = parent;
+      while (folders.has(id) && !seen.has(id)) {
+        seen.add(id);
+        const folder = folders.get(id);
+        path.unshift(folder.visibleName);
+        id = folder.parent;
+      }
+      const label = path.join(" / ");
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+      return { id: entry.document, name, parent, label, unavailable: !!entry.availability };
+    });
+  for (const book of books) {
+    if (counts.get(book.label)! > 1) book.label += " · " + book.id;
   }
+  return books.sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export class ReviewConflict extends Error {}
+export class ConnectionError extends Error {}
+
+export function describeError(error: unknown, operation: "open" | "save" = "open"): Error {
+  const status = (error as { status?: number } | null)?.status;
+  const message = error instanceof Error ? error.message : "";
+  if (status === 401 || status === 403 || message === "Invalid API key or relay")
+    return new ConnectionError(
+      "Check the relay and select a new API key from your unlocked Weft library.",
+    );
+  if (status === 426) return new Error("Update Weft and this plugin before continuing.");
+  if (status === 423)
+    return new ReviewConflict("Request sync for the original in Weft, then compare again.");
+  if (message === "Missing folder" || message === "Unknown notebook")
+    return new ReviewConflict(
+      "The original or its folder is no longer available. Choose the original again.",
+    );
+  if (
+    status === 409 ||
+    status === 412 ||
+    message === "Sync the original PDF before copying its notes"
+  )
+    return new ReviewConflict("The original changed. Sync it and compare again.");
+  if (status === 507) return new Error("Free up space in Weft and retry the save.");
+  if (operation === "save")
+    return new Error(
+      "Weft may already have saved this PDF. Keep this review open and choose Retry save when connected to avoid a duplicate.",
+    );
+  return new Error("Couldn’t reach or verify the Weft library. Check your connection and API key.");
+}
 
 export class Relay {
+  private library?: Library;
   readonly origin: string;
-  private readonly key: string;
   readonly signal: AbortSignal;
 
-  constructor(origin: string, key: string, signal: AbortSignal) {
+  constructor(origin: string, signal: AbortSignal) {
     this.origin = relayOrigin(origin);
-    this.key = key;
     this.signal = signal;
   }
 
-  private async request(path: string, init: RequestInit = {}): Promise<Response> {
-    // Weft supports CORS. requestUrl has no redirect policy or abort signal.
-    const response = await fetch(this.origin + "/api/documents" + path, {
-      ...init,
-      headers: { "x-api-key": this.key },
-      signal: this.signal,
-      redirect: "error",
-      credentials: "omit",
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-    });
-    if (!response.ok) {
-      const payload: unknown = await response.json().catch(() => null);
-      const detail =
-        record(payload) && typeof payload.error === "string" ? payload.error : undefined;
-      if (response.status === 401)
-        throw new Error("Weft rejected the API key. Check the selected secret in settings.");
-      if (response.status === 409)
-        throw new ReviewConflict(detail || "The source changed. Compare the drafts again.");
-      if (response.status === 404 && !detail)
-        throw new Error(
-          "The PDF or revision endpoint is unavailable. Check the original and the relay version.",
-        );
-      throw new Error(detail ?? "Weft returned HTTP " + response.status);
+  async connect(key: string): Promise<Book[]> {
+    this.close();
+    // Defer decoding the bundled WASM until the first review.
+    const { openLibrary } = await import("./sdk");
+    this.signal.throwIfAborted();
+    try {
+      const library = await openLibrary(key, this.origin, this.signal);
+      if (this.signal.aborted) {
+        library.close();
+        this.signal.throwIfAborted();
+      }
+      this.library = library;
+      return pdfs(library.list(true));
+    } catch (error) {
+      throw describeError(error);
     }
-    return response;
   }
 
-  async books(): Promise<Book[]> {
-    const payload: unknown = await (await this.request("")).json();
-    if (!record(payload) || !Array.isArray(payload.documents))
-      throw new Error("The relay returned an invalid library.");
-    return payload.documents.filter((doc: unknown): doc is Book => {
-      return (
-        record(doc) &&
-        doc.type === "pdf" &&
-        !doc.deleted &&
-        doc.parent !== "trash" &&
-        typeof doc.id === "string" &&
-        typeof doc.name === "string" &&
-        Array.isArray(doc.pages) &&
-        doc.pages.length > 0 &&
-        doc.pages.every((page: unknown) => record(page) && typeof page.id === "string")
-      );
-    });
+  close() {
+    this.library?.close();
+    this.library = undefined;
   }
 
-  async preview(book: Book, file: File): Promise<Preview> {
-    const response = await this.request("/" + encodeURIComponent(book.id) + "/revision/preview", {
-      method: "POST",
-      body: file,
-    });
-    const plan = (await response.json()) as Preview;
-    checkPreview(plan, book);
-    return plan;
-  }
-
-  async original(book: Book, plan: Preview): Promise<ArrayBuffer> {
-    const response = await this.request("/" + encodeURIComponent(book.id) + "/file");
-    if (
-      response.status !== 200 ||
-      response.headers.get("etag") !== '"' + plan.oldSourceSha256 + '"'
-    ) {
-      await response.body?.cancel();
-      throw new Error("The original PDF changed. Compare the drafts again.");
-    }
-    return response.arrayBuffer();
-  }
-
-  async save(book: Book, file: File, plan: Preview, choices: (number | null)[]): Promise<string> {
-    const params = new URLSearchParams({
-      name: file.name.replace(/\.pdf$/i, "") || "Revised draft",
-      token: plan.token,
-    });
-    const form = new FormData();
-    form.set("pdf", file);
-    form.set("choices", JSON.stringify(choices));
-    const response = await this.request(
-      "/" + encodeURIComponent(book.id) + "/revision?" + params.toString(),
-      {
-        method: "POST",
-        body: form,
-      },
+  link(id?: string, page?: string) {
+    const url = webOrigin(this.origin) + "/library";
+    if (!id || !this.library) return url;
+    return (
+      url +
+      "#" +
+      this.library.id +
+      "/app/" +
+      encodeURIComponent(id) +
+      (page ? "/" + encodeURIComponent(page) : "")
     );
-    const receipt: unknown = await response.json();
-    const id = record(receipt) ? receipt.id : undefined;
-    if (typeof id !== "string" || !id || id === book.id)
-      throw new Error("Weft did not confirm a new draft.");
-    return id;
+  }
+
+  private get session() {
+    if (!this.library) throw new Error("Reopen the review to connect to Weft.");
+    return this.library;
+  }
+
+  async original(source: Book): Promise<Original> {
+    const { book, tip } = await this.session
+      .open(source.id, "online", this.signal)
+      .catch((error) => {
+        throw describeError(error);
+      });
+    try {
+      const pages = await book.pdfPages(tip);
+      const bytes = await book.read(tip, "pdf");
+      if (!bytes?.length || bytes.length > maxBytes)
+        throw new ReviewConflict(
+          "Sync the original PDF in Weft before comparing. It must be at most 128 MiB.",
+        );
+      return { revision: tip, pages, bytes };
+    } catch (error) {
+      throw error instanceof ReviewConflict ? error : describeError(error);
+    } finally {
+      book.close();
+    }
+  }
+
+  async save(draft: Draft, name: string, destinations: (number | null)[]) {
+    const { source, revision, id, file, count, landscape } = draft;
+    try {
+      const saved = await this.session.importPdf(name, source.parent, id, file, count, landscape, {
+        source: source.id,
+        revision,
+        destinations,
+      });
+      return this.link(saved);
+    } catch (error) {
+      throw describeError(error, "save");
+    }
   }
 }

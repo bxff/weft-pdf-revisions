@@ -1,7 +1,16 @@
-# Screenshots
+# Review a revised PDF
 
-**Weft** · [Drop the revision](screenshots/drop.png) · [Compare a changed page](screenshots/library-review.png) · [Inspect the original handwriting](screenshots/original-ink.png) · [Open the saved ink](screenshots/result.png) · [Library after saving](screenshots/library.png)
+1. Finish syncing the original in Weft. Open the new file in Obsidian and run **Carry handwriting into the current PDF** from the command palette. You can also use **Carry handwriting from Weft** in the PDF’s menu.
+2. Choose the annotated original. Folder names help distinguish similar titles. In large libraries, type part of the folder or file name to filter the list.
+3. Choose **Compare**. Only pages with synced annotations or page names need a destination. The plugin compares page previews, geometry and text. A changed or repeated background needs your decision.
+4. In **Original**, choose a page. In **New PDF**, select the destination or **Skip**. To reuse a disabled destination, first skip the page that already points there. **Next to review** jumps to another undecided page. **Skip remaining pages** leaves all undecided notes on the original.
+5. Check the count and name. Choose **Save new PDF**, then **Open new PDF in Weft**. Copied notes keep their positions. A change of paper size or layout can move them away from the text they describe.
 
-**Obsidian setup** · [Create a key in Weft](screenshots/key.png) · [Link the key](screenshots/connect.png) · [Plugin settings](screenshots/settings.png)
+## If the review stops
 
-**Obsidian review** · [Command palette](screenshots/command.png) · [Choose the original](screenshots/choose.png) · [Match summary](screenshots/compact.png) · [Reordered page](screenshots/match.png) · [Changed page](screenshots/review.png) · [Manual carry](screenshots/manual-carry.png) · [Save confirmation](screenshots/saved.png) · [Expired review](screenshots/stale.png)
+- **Key rejected** — Select **Change connection**. Unlock the same library and create an API key in **Settings → Devices and API keys**. Check that the chosen relay matches the key.
+- **Not syncing** — In Weft, choose **Request sync** with the tablet online. Wait for the original to return and reopen the review.
+- **Original changed** — Choose **Compare again** and check the new matches before saving.
+- **Save interrupted** — Keep the review open and choose **Retry save**. If you already closed it, look for the new PDF in Weft before starting over.
+
+[Back to setup and build instructions](../README.md)

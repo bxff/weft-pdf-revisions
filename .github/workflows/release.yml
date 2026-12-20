@@ -20,7 +20,9 @@ jobs:
       - name: Check release version
         run: node -e 'if (require("./manifest.json").version !== process.env.GITHUB_REF_NAME || require("./package.json").version !== process.env.GITHUB_REF_NAME) process.exit(1)'
       - run: npm ci
+      - run: npm run sdk
       - run: npm test
+      - run: npm run test:sdk
       - run: npm run build
       - uses: actions/attest-build-provenance@v4
         with:

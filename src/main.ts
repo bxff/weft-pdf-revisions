@@ -8,7 +8,7 @@ import {
   Setting,
   TFile,
 } from "obsidian";
-import { hostedRelay, relayOrigin } from "./relay";
+import { hostedRelay, relayOrigin, webOrigin } from "./relay";
 import { Review } from "./review";
 
 interface Connection {
@@ -57,9 +57,10 @@ export default class WeftRevisions extends Plugin {
     );
   }
 
-  openReview(file: TFile) {
+  openReview(file: TFile, configure = false) {
     const key = this.connection.secret && this.app.secretStorage.getSecret(this.connection.secret);
-    if (!key) {
+    if (!key || configure) {
+      this.review?.close();
       this.setup?.close();
       const setup = new Modal(this.app);
       this.setup = setup;
@@ -71,7 +72,10 @@ export default class WeftRevisions extends Plugin {
           .setButtonText("Continue")
           .setCta()
           .onClick(() => {
-            if (!this.app.secretStorage.getSecret(this.connection.secret)) {
+            if (
+              !this.connection.secret ||
+              !this.app.secretStorage.getSecret(this.connection.secret)
+            ) {
               new Notice("Select your Weft API key first.");
               return;
             }
@@ -87,9 +91,16 @@ export default class WeftRevisions extends Plugin {
       return;
     }
     this.review?.close();
-    this.review = new Review(this.app, file, this.connection.origin, key, () => {
-      this.review = undefined;
-    });
+    this.review = new Review(
+      this.app,
+      file,
+      this.connection.origin,
+      key,
+      () => this.openReview(file, true),
+      () => {
+        this.review = undefined;
+      },
+    );
     this.review.open();
   }
 
@@ -139,15 +150,17 @@ function connectionRows(plugin: WeftRevisions): ConnectionRow[] {
   function renderSecret(setting: Setting) {
     secretRow = setting;
     const { origin, secret } = plugin.connection;
-    const web = origin === hostedRelay ? "https://weft.page" : origin;
+    const web = webOrigin(origin);
     setting.descEl.empty();
-    setting.descEl.appendText("Create a key in ");
+    setting.descEl.appendText("Unlock your library and create a key in ");
     setting.descEl.createEl("a", {
-      text: "Weft access settings",
-      href: web + "/settings/keys",
+      text: "Devices and API keys",
+      href: web + "/settings#devices",
       attr: { target: "_blank", rel: "noopener" },
     });
-    setting.descEl.appendText(" and select it from Obsidian’s secret storage.");
+    setting.descEl.appendText(
+      ". Link the key here using Obsidian’s secret storage. It gives this plugin read and edit access.",
+    );
     setting.controlEl.empty();
     new SecretComponent(plugin.app, setting.controlEl).setValue(secret).onChange(async (id) => {
       if (plugin.connection.origin === origin) await plugin.configure({ origin, secret: id ?? "" });
@@ -156,7 +169,7 @@ function connectionRows(plugin: WeftRevisions): ConnectionRow[] {
   return [
     {
       name: "Weft relay",
-      desc: "Use the hosted relay or enter your self-hosted relay origin.",
+      desc: "For a self-hosted relay, enter its HTTPS origin and choose Apply before linking a key.",
       render(setting) {
         let input = plugin.connection.origin;
         setting

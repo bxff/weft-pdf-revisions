@@ -5,8 +5,12 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "skipLibCheck": true,
-    "lib": ["DOM", "DOM.Iterable", "ES2022"],
-    "types": []
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
+    "types": [],
+    "paths": {
+      "@weft/rm-format": ["./.weft/packages/rm-format/src/index.ts"],
+      "@weft/rm-ink/pure": ["./.weft/packages/rm-ink/src/pure.ts"]
+    }
   },
   "include": ["src"]
 }
