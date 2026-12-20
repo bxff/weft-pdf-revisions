@@ -1,38 +1,42 @@
 .modal.weft-revision-expanded {
   width: min(52rem, 95vw);
 }
-.weft-revision-summary,
-.weft-revision-choice {
+.weft-revision-controls {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.weft-revision-summary {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--size-4-2);
-}
-.weft-revision-summary [role="status"],
-.weft-revision-choice [role="status"] {
   color: var(--text-muted);
 }
 .weft-revision-comparison {
-  margin: var(--size-4-4) 0 0;
-  padding: var(--size-4-3) 0 0;
-  min-width: 0;
-  border: none;
+  margin-block-start: var(--size-4-3);
   border-top: 1px solid var(--background-modifier-border);
 }
 .weft-revision-pages {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--size-4-4);
+  margin-block-end: var(--size-4-3);
 }
-.weft-revision-pages > div {
+.weft-revision-pages > div,
+.weft-revision .setting-item-control {
   min-width: 0;
 }
 .weft-revision-pages label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--size-4-2);
 }
-.weft-revision select {
+.weft-revision select,
+.weft-revision input {
   max-width: 100%;
 }
 .weft-revision-preview:not(:empty) {
@@ -41,16 +45,50 @@
 .weft-revision-preview canvas {
   display: block;
   max-width: 100%;
-  max-height: 40vh;
+  max-height: 36vh;
+  margin-inline: auto;
   height: auto;
   object-fit: contain;
   outline: 1px solid var(--background-modifier-border);
   outline-offset: -1px;
 }
-.weft-revision-choice button[hidden],
+.weft-revision button[hidden],
 .weft-revision-comparison[hidden] {
   display: none;
 }
-.weft-revision-choice {
-  margin-top: var(--size-4-3);
+.weft-revision p,
+.weft-revision .modal-title {
+  overflow-wrap: anywhere;
+}
+.weft-revision [role="alert"] {
+  color: var(--text-error);
+}
+
+@media (max-width: 480px) {
+  .weft-revision .modal-button-container {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--size-4-2);
+  }
+  .weft-revision .modal-button-container button {
+    min-height: 2.5rem;
+    width: 100%;
+    white-space: normal;
+  }
+  .weft-revision .modal-button-container button:last-child {
+    grid-column: 1 / -1;
+  }
+  .weft-revision-pages {
+    gap: var(--size-4-2);
+  }
+  .weft-revision-pages label {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .weft-revision-pages select {
+    min-width: 0;
+  }
+  .weft-revision .setting-item-control {
+    flex-wrap: wrap;
+  }
 }
