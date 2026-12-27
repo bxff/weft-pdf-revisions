@@ -1,0 +1,47 @@
+.weft-page {
+  box-sizing: border-box;
+  margin: 0.75em auto;
+  max-width: 420px;
+  width: 100%;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font: var(--font-ui-small) var(--font-interface);
+  cursor: default;
+  user-select: none;
+}
+
+.weft-page-file .weft-page { max-width: 760px; }
+.weft-page-file { overflow: auto; }
+.weft-page-tools, .weft-page-status {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2-2);
+  padding: var(--size-2-2) var(--size-4-2);
+}
+.weft-page-title {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: var(--font-medium);
+  text-align: start;
+}
+.weft-page-tools button { color: var(--text-normal); }
+.weft-page-tools .weft-page-blue { color: #587dd3; }
+.weft-page-tools [aria-pressed="true"] { background: var(--background-modifier-hover); }
+.weft-page-status { flex-wrap: wrap; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.weft-page-status span { flex: 1 1 120px; text-align: start; }
+.weft-page canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background-color: white;
+  cursor: crosshair;
+  touch-action: pinch-zoom;
+}
+.weft-page [hidden] { display: none; }
+.internal-embed.weft-page-embed { display: block; padding: 0; border: 0; background: none; }
+.weft-page-embed > .file-embed-title { display: none; }
