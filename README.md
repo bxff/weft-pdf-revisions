@@ -20,6 +20,8 @@ The preview shows the PDF backgrounds. Choose **Open handwriting in Weft** to in
 
 Requires Obsidian 1.11.4+ and Weft’s encrypted V3 relay. Each PDF can have up to 650 pages and be up to 128 MiB, without a password. [Review and troubleshooting](docs/walkthrough.md)
 
+For native `.rm` files and editable Markdown embeds, see [Weft Pages](pages/README.md), a separate experimental desktop plugin. Its build and permissions are independent of PDF Revisions.
+
 ## Build from source
 
 Use Node.js 22.18+, Git, Rust with rustup and a POSIX shell. Run these commands from the plugin directory.

@@ -6,6 +6,9 @@
     "build": "tsc --noEmit && node build.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "sdk": "sh sdk.sh",
+    "build:pages": "tsc --noEmit -p pages && node pages/build.mjs",
+    "dev:pages": "tsc --noEmit -p pages && node pages/build.mjs --development",
+    "test:pages": "node --test pages/tests/*.test.mjs",
     "test:sdk": "node --test tests/sdk.integration.mjs"
   },
   "devDependencies": {

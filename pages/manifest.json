@@ -1,0 +1,10 @@
+{
+  "id": "weft-pages",
+  "name": "Weft Pages",
+  "version": "0.1.0",
+  "minAppVersion": "1.11.4",
+  "description": "Create, embed and write on local reMarkable ink pages.",
+  "author": "Musaab Khan",
+  "authorUrl": "https://github.com/bxff",
+  "isDesktopOnly": true
+}
