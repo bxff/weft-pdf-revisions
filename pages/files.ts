@@ -1,5 +1,7 @@
 import type { App, TFile } from "obsidian";
 import { decode, maxBytes, same } from "./ink";
+import { CanvasStore, type CanvasData } from "./canvas";
+import type { Ink } from "./ink";
 import { Session } from "./session";
 
 export function isPage(file: TFile) {
@@ -18,10 +20,12 @@ export function authorId(app: App) {
 export class Pages {
   private sessions = new WeakMap<TFile, Session>();
   readonly author: string;
+  readonly canvas: CanvasStore;
 
   constructor(private app: App, private directory: string, private copied: (file: TFile) => void,
     readonly weft?: { linked: (file: TFile) => boolean; review: (file: TFile) => void }) {
     this.author = authorId(app);
+    this.canvas = new CanvasStore(app, directory + "-editor");
   }
 
   current(file: TFile) {
@@ -35,11 +39,12 @@ export class Pages {
     return bytes;
   }
 
-  async create(name: string, bytes: Uint8Array, sourcePath?: string) {
-    decode(bytes);
+  async create(name: string, bytes: Uint8Array, sourcePath?: string, canvas?: CanvasData) {
+    const page = decode(bytes, true);
     const path = await this.app.fileManager.getAvailablePathForAttachment(name + ".rm", sourcePath);
     const file = await this.app.vault.createBinary(path, bytes.slice().buffer);
     if (!same(await this.read(file), bytes)) throw Error("Copy not verified");
+    if (canvas) await this.canvas.prepare(file, { ...page, canvas }, bytes);
     return file;
   }
 
@@ -48,12 +53,14 @@ export class Pages {
     if (!session) {
       session = new Session({
         read: () => this.read(file),
+        open: bytes => this.canvas.load(file, bytes),
+        prepare: (page, base) => this.canvas.prepare(file, page, base),
         write: bytes => {
           if (!this.current(file)) throw Error("File replaced");
           return this.app.vault.modifyBinary(file, bytes.slice().buffer);
         },
-        stage: bytes => this.stage(bytes),
-        copy: async bytes => this.copied(await this.create("Recovered handwriting", bytes, file.path)),
+        stage: (bytes, page) => this.stage(bytes, page),
+        copy: async (bytes, page) => this.copied(await this.create("Recovered handwriting", bytes, file.path, page.canvas)),
       }, this.author, () => {
         if (this.sessions.get(file) === session) this.sessions.delete(file);
       });
@@ -67,8 +74,12 @@ export class Pages {
     if (session?.visible) void session.refresh();
   }
 
+  async preserve(page: Ink) {
+    await this.stage(page.bytes, page);
+  }
+
   // Never infer a target file from a recovery record. Restore only to new attachments.
-  private async stage(bytes: Uint8Array) {
+  private async stage(bytes: Uint8Array, page: Ink) {
     const { adapter } = this.app.vault;
     if (!(await adapter.exists(this.directory))) {
       try { await adapter.mkdir(this.directory); }
@@ -76,9 +87,13 @@ export class Pages {
     }
     const name = new Date().toISOString().replace(/:/g, "-") + "-" + crypto.randomUUID() + ".rm";
     const path = this.directory + "/" + name;
+    await this.canvas.stage(path, page);
     await adapter.writeBinary(path, bytes.slice().buffer);
     if (!same(await this.snapshot(path), bytes)) throw Error("Recovery write failed");
-    return () => adapter.remove(path);
+    return async () => {
+      await adapter.remove(path);
+      if (page.canvas) await adapter.remove(path + ".json");
+    };
   }
 
   async recovery() {
@@ -103,8 +118,10 @@ export class Pages {
 
   async recover(path: string) {
     const bytes = await this.snapshot(path);
-    const copy = await this.create("Recovered handwriting", bytes);
-    await this.app.vault.adapter.remove(path).catch(() => {});
+    const canvas = await this.canvas.snapshot(path, bytes);
+    const copy = await this.create("Recovered handwriting", bytes, undefined, canvas);
+    await this.app.vault.adapter.remove(path);
+    if (canvas) await this.app.vault.adapter.remove(path + ".json").catch(() => {});
     return copy;
   }
 }

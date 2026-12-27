@@ -1,7 +1,9 @@
 import { Notice, setIcon, setTooltip, type TFile } from "obsidian";
-import { PenColor, type Line } from "@weft/rm-format";
+import { rasterizePaperProInk, supportsPaperProInk } from "../.weft/packages/rm-ink/src/paper-pro";
+import type { Line } from "@weft/rm-format";
 import { getStyleFn, penColorRgb, penToBrush } from "@weft/rm-ink/pure";
-import { maxSamples, type Ink, type Sample } from "./ink";
+import type { Ink } from "./ink";
+import { Studio } from "./studio";
 import type { State } from "./session";
 import type { Pages } from "./files";
 
@@ -27,9 +29,19 @@ function paint(ctx: CanvasRenderingContext2D, line: Line) {
 }
 
 export function paintPage(paper: HTMLCanvasElement, page: Ink) {
-  paper.width = page.width;
-  paper.height = page.height;
+  const scale = Math.min(1, 900 / page.height);
+  const width = paper.width = Math.ceil(page.width * scale);
+  const height = paper.height = Math.ceil(page.height * scale);
   const ctx = paper.getContext("2d")!;
+  if (page.lines.every(line => line.points.length > 1 && supportsPaperProInk(line.tool, line.color))) {
+    const data = rasterizePaperProInk(page.lines.map(line => ({ line })), { width, height, scale, x: width / 2, y: 0 });
+    const image = ctx.createImageData(width, height);
+    image.data.set(data);
+    ctx.putImageData(image, 0, 0);
+    return;
+  }
+  // Legacy pens and single-point strokes in comparison thumbnails only.
+  ctx.scale(scale, scale);
   ctx.translate(page.width / 2, 0);
   ctx.lineCap = "round";
   for (const line of page.lines) paint(ctx, line);
@@ -38,7 +50,7 @@ export function paintPage(paper: HTMLCanvasElement, page: Ink) {
 const messages: Record<State, string> = {
   loading: "Opening…", saved: "Saved locally", saving: "Saving…", copying: "Copying…",
   conflict: "File changed. Your ink is separate.", failed: "File unavailable or save interrupted.",
-  unsupported: "This editor supports standalone v6 ink pages only.",
+  unsupported: "Unsupported page or missing editor data. Check your local copy.",
 };
 
 export function mount(host: HTMLElement, file: TFile, pages: Pages, open?: () => void) {
@@ -54,108 +66,81 @@ export function mount(host: HTMLElement, file: TFile, pages: Pages, open?: () =>
     b.onclick = click;
     return b;
   };
-  let color = PenColor.BLACK;
-  const black = button("Black pen", "pen-tool", () => choose(PenColor.BLACK));
-  const blue = button("Blue pen", "pen-tool", () => choose(PenColor.BLUE));
-  blue.addClass("weft-page-blue");
-  function choose(next: PenColor) {
-    color = next;
-    black.setAttribute("aria-pressed", String(color === PenColor.BLACK));
-    blue.setAttribute("aria-pressed", String(color === PenColor.BLUE));
-  }
-  choose(color);
-  const undo = button("Undo last stroke", "undo-2", () => {
-    try { session.undo(); }
-    catch { new Notice("Could not undo that stroke. The file is unchanged."); }
+  let studio: Studio | undefined;
+  let releasing = false;
+  const sync = button("Review Weft sync", "refresh-cw", () => {
+    const current = studio;
+    void current?.drain().then(ok => {
+      if (ok && studio === current && current.settled) pages.weft?.review(file);
+      else new Notice("Wait for local changes to finish saving.");
+    });
   });
-  const sync = button("Review Weft sync", "refresh-cw", () => pages.weft?.review(file));
   if (open) button("Open page", "expand", open);
-  const paper = root.createEl("canvas", { attr: { "aria-label": "Handwriting" } });
-  const ctx = paper.getContext("2d")!;
+  const panel = root.createDiv({ cls: "weft-page-editor" });
   const footer = root.createDiv({ cls: "weft-page-status" });
   const status = footer.createSpan({ attr: { role: "status" } });
   const retry = footer.createEl("button", { text: "Retry" });
   const copy = footer.createEl("button", { text: "Save a copy" });
-  retry.onclick = () => { void session.retry(); };
-  copy.onclick = () => { void session.saveCopy(); };
-  let displayed: Ink | undefined;
-  let active: { page: Ink; pointer: number; samples: Sample[]; color: PenColor } | undefined;
+  function reset() {
+    studio?.close();
+    studio = undefined;
+    render();
+  }
+  retry.onclick = () => {
+    if (session.state === "failed") void session.retry();
+    else if (!studio?.busy) reset();
+    else void studio.drain();
+  };
+  copy.onclick = () => {
+    const fork = studio?.fork;
+    if (fork) {
+      copy.disabled = true;
+      void pages.create("Recovered handwriting", fork.bytes, file.path, fork.canvas).then(saved => {
+        new Notice("Saved " + saved.path);
+        if (studio?.fork === fork) reset();
+      }).catch(() => new Notice("Could not save that copy. Keep this view open."))
+        .finally(() => { copy.disabled = false; });
+    } else void session.saveCopy();
+  };
 
   function render() {
-    const page = session.page;
     title.setText(file.basename);
-    status.setText(messages[session.state]);
-    copy.hidden = !session.dirty || !["failed", "conflict"].includes(session.state);
-    retry.hidden = session.state !== "failed";
+    if (studio?.copied) {
+      studio.close();
+      studio = undefined;
+    }
+    if (session.page && !studio && !releasing) {
+      const frame = panel.createEl("iframe", { attr: { title: "Weft editor" } });
+      studio = new Studio(frame, session, pages.author, render, page => pages.preserve(page));
+    }
+    studio?.update();
+    panel.hidden = !session.page;
+    panel.inert = !session.editable || !!studio?.fork || !!studio?.error && !studio.ready;
+    let message = messages[session.state];
+    if (session.state === "saved" && studio) {
+      message = studio.error || (studio.slow ? "Still opening Weft…" : !studio.ready ? "Opening Weft…" :
+        studio.busy ? "Saving…" : !studio.settled ? "Refreshing…" : message);
+    }
+    status.setText(message);
+    copy.hidden = !studio?.fork && !(session.dirty && ["failed", "conflict"].includes(session.state));
+    retry.hidden = session.state !== "failed" && !studio?.slow && !(studio?.error && !studio.fork);
     sync.hidden = !pages.weft?.linked(file);
-    sync.disabled = session.state !== "saved";
-    undo.disabled = !session.canUndo;
-    blue.disabled = black.disabled = !session.editable;
-    paper.hidden = !page;
-    if (displayed !== page || !session.editable) {
-      active = undefined;
-      displayed = page;
-      if (!page) return;
-      paintPage(paper, page);
-    }
+    sync.disabled = !studio?.settled;
   }
-
-  function cancel() {
-    if (!active) return;
-    active = displayed = undefined;
-    render();
-  }
-
-  function sample(e: PointerEvent) {
-    if (!active || e.pointerId !== active.pointer) return;
-    if (active.samples.length >= maxSamples) {
-      cancel();
-      new Notice("Stroke too long. Try a shorter stroke.");
-      return;
-    }
-    const { width, height } = active.page;
-    const area = paper.getBoundingClientRect();
-    if (!area.width || !area.height) return cancel();
-    const x = width * Math.max(0, Math.min(1, (e.clientX - area.left) / area.width)) - width / 2;
-    const y = height * Math.max(0, Math.min(1, (e.clientY - area.top) / area.height));
-    const previous = active.samples.at(-1);
-    if (previous && previous.x === x && previous.y === y) return;
-    active.samples.push({ x, y, pressure: e.pressure || 0.5 });
-    ctx.strokeStyle = active.color === PenColor.BLACK ? "black" : "#4e69c9";
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(previous?.x ?? x, previous?.y ?? y);
-    ctx.lineTo(x, y);
-    ctx.stroke();
-  }
-
-  paper.onpointerdown = e => {
-    if (!session.editable || !displayed || active || e.button !== 0 || e.pointerType === "touch") return;
-    e.preventDefault();
-    paper.setPointerCapture(e.pointerId);
-    active = { page: displayed, pointer: e.pointerId, samples: [], color };
-    sample(e);
-  };
-  paper.onpointermove = sample;
-  paper.onpointerup = e => {
-    if (!active || e.pointerId !== active.pointer) return;
-    sample(e);
-    if (!active) return;
-    const { page, samples, color } = active;
-    active = undefined;
-    try {
-      if (session.stroke(page, samples, color)) return;
-    } catch { /* Restore the last accepted page. */ }
-    displayed = undefined;
-    render();
-    new Notice("Stroke not saved. Check the page and try again.");
-  };
-  paper.onpointercancel = paper.onlostpointercapture = e => {
-    if (e.pointerId === active?.pointer) cancel();
-  };
   for (const event of ["click", "dblclick", "mousedown", "pointerdown"]) {
     root.addEventListener(event, e => e.stopPropagation());
   }
   const unwatch = session.watch(render);
-  return () => { unwatch(); root.remove(); };
+  return async () => {
+    releasing = true;
+    const current = studio;
+    try {
+      if (current && !(await current.finish()) && studio === current) {
+        new Notice("Weft could not confirm the last edit. Check recovery before continuing.");
+      }
+    } finally {
+      unwatch();
+      root.remove();
+    }
+  };
 }

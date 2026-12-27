@@ -4,8 +4,10 @@ import { decode, draw, same, undo, type Ink, type Sample } from "./ink";
 export interface PageIO {
   read(): Promise<Uint8Array>;
   write(bytes: Uint8Array): Promise<void>;
-  stage(bytes: Uint8Array): Promise<() => Promise<void>>;
-  copy(bytes: Uint8Array): Promise<void>;
+  open?(bytes: Uint8Array): Promise<Ink>;
+  prepare?(page: Ink, previous: Uint8Array): Promise<void>;
+  stage(bytes: Uint8Array, page: Ink): Promise<() => Promise<void>>;
+  copy(bytes: Uint8Array, page: Ink): Promise<void>;
 }
 
 export type State = "loading" | "saved" | "saving" | "unsupported" | "conflict" | "failed" | "copying";
@@ -72,7 +74,7 @@ export class Session {
         this.history = [];
         this.base = this.page = undefined;
         try {
-          this.page = decode(bytes);
+          this.page = this.io.open ? await this.io.open(bytes) : decode(bytes);
           this.base = bytes;
         } catch {
           this.show("unsupported");
@@ -112,23 +114,31 @@ export class Session {
     void this.run(() => this.flush());
   }
 
-  private async stage(bytes: Uint8Array) {
+  private async stage(page: Ink) {
     const previous = this.staged;
-    this.staged = await this.io.stage(bytes);
+    this.staged = await this.io.stage(page.bytes, page);
     await previous?.().catch(() => {});
   }
 
   private async flush() {
     if (this.state !== "saving" || !this.dirty || !this.page || !this.base) return;
-    const { bytes } = this.page;
+    const page = this.page;
+    const { bytes } = page;
     try {
-      await this.stage(bytes);
+      await this.stage(page);
       const disk = await this.io.read();
+      if (!same(disk, bytes) && !same(disk, this.base)) {
+        this.show("conflict");
+        return;
+      }
+      // Publish a verified sidecar before new native bytes can be observed.
+      // The previous hash remains readable until the replacement succeeds.
+      await this.io.prepare?.(page, this.base);
+      if (this.io.prepare && !same(await this.io.read(), disk)) {
+        this.show("conflict");
+        return;
+      }
       if (!same(disk, bytes)) {
-        if (!same(disk, this.base)) {
-          this.show("conflict");
-          return;
-        }
         await this.io.write(bytes);
         if (!same(await this.io.read(), bytes)) throw Error("Write verification failed");
       }
@@ -140,7 +150,7 @@ export class Session {
       this.show("failed");
     } finally {
       // A later stroke may have arrived while this write was in flight.
-      if (!this.editable && this.page.bytes !== bytes) await this.stage(this.page.bytes);
+      if (!this.editable && this.page.bytes !== bytes) await this.stage(this.page);
     }
   }
 
@@ -155,7 +165,7 @@ export class Session {
     if (!this.dirty || (this.state !== "conflict" && this.state !== "failed")) return;
     this.show("copying");
     return this.run(async () => {
-      await this.io.copy(this.page!.bytes);
+      await this.io.copy(this.page!.bytes, this.page!);
       await this.staged?.().catch(() => {});
       this.staged = undefined;
       this.page = this.base = undefined;

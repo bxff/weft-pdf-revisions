@@ -13,17 +13,17 @@ import { WeftDialog, type Intent } from "./dialog";
 const viewType = "weft-pages";
 
 class PageView extends EditableFileView {
-  private release?: () => void;
+  private release?: () => Promise<void>;
   constructor(leaf: WorkspaceLeaf, private pages: Pages) { super(leaf); }
   getViewType() { return viewType; }
   getIcon() { return "file-pen-line"; }
   async onLoadFile(file: TFile) {
-    this.release?.();
+    await this.release?.();
     this.contentEl.addClass("weft-page-file");
     this.release = mount(this.contentEl, file, this.pages);
   }
   async onUnloadFile() {
-    this.release?.();
+    await this.release?.();
     this.release = undefined;
   }
 }
@@ -48,7 +48,7 @@ function attach(app: App, pages: Pages, host: HTMLElement, file: TFile) {
   const release = mount(host, file, pages,
     () => { void app.workspace.getLeaf("tab").openFile(file); });
   return () => {
-    release();
+    void release();
     host.removeClass("weft-page-embed");
   };
 }
@@ -128,6 +128,8 @@ export default class WeftPages extends Plugin {
     const changed = (file: unknown) => { if (file instanceof TFile) pages.changed(file); };
     this.registerEvent(this.app.vault.on("modify", changed));
     const moved = (from: string, to?: string) => {
+      try { pages.canvas.move(from, to); }
+      catch { new Notice("Could not update the path to Weft shape data."); }
       try { this.links.move(from, to); }
       catch { new Notice("Could not save Weft links. Local pages are still available."); }
     };

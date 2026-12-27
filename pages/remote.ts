@@ -1,6 +1,7 @@
 import type { Library } from "../.weft/device/revisions/client";
-import { decode, same, type Ink } from "./ink";
-import { matchingInk, type Plan } from "./comparison";
+import { isPageOverlay } from "../.weft/packages/sync-engine/src/types";
+import { decode, maxBytes, type Ink } from "./ink";
+import { confirmed, equalPage, type Plan } from "./comparison";
 import type { Source } from "./links";
 
 export class Changed extends Error {}
@@ -85,8 +86,16 @@ export function pageList(library: Library, target: Identity, signal: AbortSignal
 
 async function native(book: Notebook, tip: string, page: string) {
   const bytes = await book.read(tip, page + "/ink");
-  if (!bytes || await book.read(tip, page + "/overlay")) throw Error("Unsupported");
-  return decode(bytes);
+  if (!bytes) throw Error("Unsupported");
+  const ink: Ink = decode(bytes, true);
+  const data = await book.read(tip, page + "/overlay");
+  if (data) {
+    if (data.byteLength > maxBytes) throw Error("Overlay too large");
+    const overlay: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data));
+    if (!isPageOverlay(overlay) || overlay.shapes.length > 4096) throw Error("Unsupported shape");
+    ink.canvas = { overlay };
+  }
+  return ink;
 }
 
 export interface Snapshot { location: string; label: string; tip: string; ink: Ink }
@@ -109,15 +118,15 @@ export function inspect(library: Library, source: Source, signal: AbortSignal, r
     }
     const { expected, plan, current } = review;
     if (tip !== expected.tip || location !== expected.location || label !== expected.label ||
-      !same(ink.bytes, expected.ink.bytes)) throw new Changed();
+      !equalPage(ink, expected.ink)) throw new Changed();
     await current();
     signal.throwIfAborted();
     if (plan.kind !== "send") return { label, location, tip, ink };
     // updateInk conditions the commit on this exact notebook head. It has no replay outbox.
     const { revision } = await book.updateInk(tip, source.page,
-      plan.strokes.map(line => ({ type: "paste-ink", source: line })));
+      plan.shapes ?? plan.strokes.map(line => ({ type: "paste-ink" as const, source: line })));
     const result = await native(book, revision, source.page);
-    if (!matchingInk(ink, plan.strokes, result)) throw new Changed();
+    if (!confirmed(ink, plan, result)) throw new Changed();
     return { label, location, tip: revision, ink: result };
   });
 }

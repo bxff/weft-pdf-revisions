@@ -1,6 +1,9 @@
 import {
   RmDocument, Pen, PenColor, crdtId, crdtIdEquals, type CrdtId, type Group, type Line, type RmBlock,
 } from "@weft/rm-format";
+import type { CanvasData } from "./canvas";
+import { requireTextLayout } from "../.weft/packages/sync-engine/src/page-text";
+import { assertNoOpaqueRootText } from "@weft/rm-format";
 import { polylineToPoints } from "@weft/rm-ink/pure";
 
 export const maxBytes = 2 * 1024 * 1024;
@@ -32,8 +35,8 @@ const pens = new Set([
   Pen.HIGHLIGHTER_2, Pen.CALLIGRAPHY, Pen.SHADER,
 ]);
 
-function supported(block: RmBlock) {
-  const max = versions[block.type];
+function supported(block: RmBlock, studio: boolean) {
+  const max = studio && block.type === "rootText" ? 1 : versions[block.type];
   if (max === undefined || block.version.current > max || block.version.min > block.version.current ||
     block.headerExtension?.length || block.extraData.length ||
     ("extraValueData" in block && block.extraValueData.length)) return false;
@@ -46,10 +49,14 @@ function supported(block: RmBlock) {
 }
 
 // Only edit the subset we can faithfully expose. Opening a page never normalizes it.
-export function decode(bytes: Uint8Array) {
+export function decode(bytes: Uint8Array, studio = false) {
   requireInk(bytes.length > 0 && bytes.length <= maxBytes);
   const doc = RmDocument.parse(bytes, { strictFraming: true });
-  requireInk(doc.blocks.length <= 8192 && doc.blocks.every(supported));
+  requireInk(doc.blocks.length <= 8192 && doc.blocks.every(block => supported(block, studio)));
+  if (studio) {
+    assertNoOpaqueRootText(doc);
+    requireTextLayout(doc);
+  }
   requireInk(!doc.anchoredGroups().length && same(doc.serialize(), bytes));
   const scenes = doc.blocks.filter(b => b.type === "sceneInfo");
   requireInk(scenes.length <= 1);
@@ -82,7 +89,7 @@ export function decode(bytes: Uint8Array) {
   return { bytes, doc, width, height, layer: layer.nodeId, lines };
 }
 
-export type Ink = ReturnType<typeof decode>;
+export type Ink = ReturnType<typeof decode> & { canvas?: CanvasData };
 
 // Derive speed and direction from the exact float32 coordinates the file retains.
 // A later sync review must be able to reproduce these samples without rounding drift.

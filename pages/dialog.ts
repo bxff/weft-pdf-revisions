@@ -1,7 +1,7 @@
 import { Modal, Notice, SecretComponent, Setting, type App, type TFile } from "obsidian";
 import type { Library } from "../.weft/device/revisions/client";
 import { relayOrigin } from "../src/relay";
-import { compare, fingerprint, type Plan } from "./comparison";
+import { compare, pageFingerprint, type Plan } from "./comparison";
 import { same, type Ink } from "./ink";
 import { preferences, type Connection, type Links, type Link, type Source } from "./links";
 import { Changed, inspect, notebooks, pageList, type NotebookChoice, type Snapshot } from "./remote";
@@ -148,7 +148,7 @@ export class WeftDialog extends Modal {
         const source = { ...target, page: item.page };
         this.request(async (library, signal, check) => {
           const { ink } = await inspect(library, source, signal, { selection: item });
-          const base = await fingerprint(ink.bytes);
+          const base = await pageFingerprint(ink);
           check();
           const intent = this.intent;
           if (!("note" in intent) || this.app.workspace.getActiveFile() !== intent.note) throw new Changed();
@@ -168,7 +168,7 @@ export class WeftDialog extends Modal {
             return;
           }
           const title = selected.name.replace(/[^\p{L}\p{N} _-]/gu, " ").trim().slice(0, 64) || "Weft";
-          const file = await this.pages.create(title + " " + item.number, ink.bytes, intent.note.path);
+          const file = await this.pages.create(title + " " + item.number, ink.bytes, intent.note.path, ink.canvas);
           check();
           this.links.set(file.path, { ...source, base });
           this.close();
@@ -196,8 +196,11 @@ export class WeftDialog extends Modal {
         panel.createDiv({ text: name + " · " + count + (count === 1 ? " stroke" : " strokes") });
         paintPage(panel.createEl("canvas", { attr: { "aria-label": name + " preview" } }), ink);
       }
+      if (local.canvas || remote.ink.canvas || local.doc.rootTextBlock || remote.ink.doc.rootTextBlock) {
+        this.contentEl.createEl("p", { text: "Previews show native ink. Weft shape data is stored separately. Native typed text is not shown." });
+      }
       if (plan.kind === "equal") {
-        const base = await fingerprint(local.bytes);
+        const base = await pageFingerprint(local);
         check();
         this.guard(file, link, local);
         if (link.base !== base) this.links.set(file.path, { ...link, base });
@@ -210,7 +213,7 @@ export class WeftDialog extends Modal {
         : plan.kind === "receive"
           ? "Update this attachment and its embeds from Weft. No local strokes need to be sent."
           : "Add " + plan.strokes.length + " new " + (plan.strokes.length === 1 ? "stroke" : "strokes") +
-            " to this Weft notebook. This can sync to your connected devices.";
+            (plan.shapes ? " and their editable shapes" : "") + " to this Weft notebook. This can sync to your connected devices.";
       this.contentEl.createEl("p", { text: message });
       this.actions(plan.kind === "conflict" ? "Keep both" : plan.kind === "send" ? "Send new strokes" : "Update local page",
         () => this.apply(file, link, local, remote, plan));
@@ -233,10 +236,10 @@ export class WeftDialog extends Modal {
           current();
         },
       });
-      const base = await fingerprint(updated.ink.bytes);
+      const base = await pageFingerprint(updated.ink);
       current();
       if (plan.kind === "conflict") {
-        const copy = await this.pages.create(file.basename.replace(/ \(Weft\)(?: \d+)?$/, "") + " (Weft)", updated.ink.bytes, file.path);
+        const copy = await this.pages.create(file.basename.replace(/ \(Weft\)(?: \d+)?$/, "") + " (Weft)", updated.ink.bytes, file.path, updated.ink.canvas);
         current();
         this.links.set(copy.path, { ...link, base }, file.path);
         this.pages.changed(file);
