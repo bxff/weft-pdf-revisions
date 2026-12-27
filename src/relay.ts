@@ -97,6 +97,8 @@ export function describeError(error: unknown, operation: "open" | "save" = "open
   if (status === 426) return new Error("Update Weft and this plugin before continuing.");
   if (status === 423)
     return new ReviewConflict("Request sync for the original in Weft, then compare again.");
+  if (operation === "open" && message === "Missing PDF")
+    return new ReviewConflict("Sync the original PDF in Weft, then refresh the list.");
   if (message === "Missing folder" || message === "Unknown notebook")
     return new ReviewConflict(
       "The original or its folder is no longer available. Choose the original again.",
@@ -167,12 +169,25 @@ export class Relay {
   }
 
   async original(source: Book): Promise<Original> {
-    const { book, tip } = await this.session
-      .open(source.id, "online", this.signal)
-      .catch((error) => {
-        throw describeError(error);
-      });
+    const session = this.session;
+    const { book, tip } = await session.open(source.id, "online", this.signal).catch((error) => {
+      throw describeError(error);
+    });
     try {
+      // Opening can see a newer notebook than the picker. Check the directory
+      // after pinning its revision so we never pair it with an old destination.
+      await session.refresh(this.signal);
+      const current = pdfs(session.list(true)).find((item) => item.id === source.id);
+      if (
+        !current ||
+        current.unavailable ||
+        current.parent !== source.parent ||
+        current.name !== source.name ||
+        current.label !== source.label
+      )
+        throw new ReviewConflict(
+          "The original or its location changed. Refresh the list and check your selection.",
+        );
       const pages = await book.pdfPages(tip);
       const bytes = await book.read(tip, "pdf");
       if (!bytes?.length || bytes.length > maxBytes)

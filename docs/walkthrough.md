@@ -9,6 +9,8 @@
 ## If the review stops
 
 - **Key rejected** — Select **Change connection**. Unlock the same library and create an API key in **Settings → Devices and API keys**. Check that the chosen relay matches the key.
+- **Original renamed or moved** — Choose **Refresh originals**. Check the new folder and name, then choose **Compare**. The picker keeps the same document selected by ID if it is still available. A different PDF at the old path needs a new selection.
+- **Relay offline** — Reconnect and choose **Refresh** while opening the library or **Compare** if the picker is still open. A new review needs the current library listing.
 - **Not syncing** — In Weft, choose **Request sync** with the tablet online. Wait for the original to return and reopen the review.
 - **Original changed** — Choose **Compare again** and check the new matches before saving.
 - **Save interrupted** — Keep the review open and choose **Retry save**. If you already closed it, look for the new PDF in Weft before starting over.
