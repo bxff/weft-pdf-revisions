@@ -7,6 +7,7 @@ import { isPage, Pages } from "./files";
 import { blank } from "./ink";
 import { mount } from "./view";
 import { Links } from "./links";
+import { PageWriter } from "./writer";
 import { WeftDialog, type Intent } from "./dialog";
 
 const viewType = "weft-pages";
@@ -92,14 +93,18 @@ export default class WeftPages extends Plugin {
   private pages!: Pages;
   private dialog?: WeftDialog;
   private links = new Links(this.app);
+  private writer = new PageWriter();
 
   private open(intent: Intent) {
     this.dialog?.close();
-    this.dialog = new WeftDialog(this.app, this.pages, this.links, intent);
+    this.dialog = new WeftDialog(this.app, this.pages, this.links, this.writer, intent);
     this.dialog.open();
   }
 
-  onunload() { this.dialog?.close(); }
+  onunload() {
+    this.dialog?.close();
+    this.writer.clear();
+  }
 
   async onload() {
     const dir = this.manifest.dir ?? this.app.vault.configDir + "/plugins/" + this.manifest.id;

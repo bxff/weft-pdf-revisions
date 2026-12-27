@@ -6,6 +6,7 @@ import { same, type Ink } from "./ink";
 import { preferences, type Connection, type Links, type Link, type Source } from "./links";
 import { Changed, inspect, notebooks, pageList, type NotebookChoice, type Snapshot } from "./remote";
 import type { Pages } from "./files";
+import type { PageWriter } from "./writer";
 import { paintPage } from "./view";
 
 export type Intent = { file: TFile } | { note: TFile; insert: (file: TFile) => void };
@@ -16,7 +17,8 @@ export class WeftDialog extends Modal {
   private config!: Connection;
   private credential?: string;
 
-  constructor(app: App, private pages: Pages, private links: Links, private intent: Intent) {
+  constructor(app: App, private pages: Pages, private links: Links,
+    private writer: PageWriter, private intent: Intent) {
     super(app);
     this.modalEl.addClass("weft-pages-dialog");
   }
@@ -64,6 +66,7 @@ export class WeftDialog extends Modal {
   }
 
   private setup(hint = "") {
+    this.writer.clear();
     this.credential = undefined;
     this.show("Connect to Weft", (hint ? hint + " " : "") +
       "Select a read and edit key in Obsidian’s secret storage. This device remembers the relay and secret name.");
@@ -90,38 +93,37 @@ export class WeftDialog extends Modal {
     }));
   }
 
-  private async request(work: Request) {
+  private async request(work: Request, sendTo?: string) {
     if (this.controller.signal.aborted) return;
     this.controller.abort();
     this.controller = new AbortController();
     const { signal } = this.controller;
-    const { secret, origin } = this.config;
-    const check = () => {
-      signal.throwIfAborted();
-      const saved = preferences(this.app);
-      if (!this.credential || this.app.secretStorage.getSecret(secret) !== this.credential ||
-        saved.origin !== origin || saved.secret !== secret) throw new Changed();
-    };
-    let library: Library | undefined;
+    const config = this.config;
+    const check = () => this.writer.checkConnection(this.app, signal, config, this.credential);
     this.show("Checking Weft…", "Your vault copy stays available offline.");
     try {
       const { openLibrary } = await import("../src/sdk");
       check();
-      library = await openLibrary(this.credential!, origin, signal);
-      check();
-      await work(library, signal, check);
+      await this.writer.use(config, this.credential!, sendTo, check, async store => {
+        const library = await openLibrary(this.credential!, config.origin, signal, store);
+        try {
+          check();
+          await work(library, signal, check);
+        } finally { library.close(); }
+      });
     } catch (error) {
       if (signal.aborted) return;
       const status = (error as { status?: number } | null)?.status;
       const denied = status === 401 || status === 403 ||
         (error instanceof Error && error.message === "Invalid API key or relay");
+      if (denied) this.writer.clear();
       this.show(denied ? "Reconnect to Weft" : "Check this page again", denied
         ? "Select a new key in Connection. Your local handwriting is still available."
         : error instanceof Changed
           ? "The page, its revision or the connection changed. Review the current copies before continuing."
           : "Check the relay, key and page format. A previous send may have reached Weft. Check again before sending anything.");
       this.actions("Check again", () => this.start());
-    } finally { library?.close(); }
+    }
   }
 
   private select<T extends { label: string }>(name: string, items: T[], choose: (item: T) => void, notebook?: string) {
@@ -250,6 +252,6 @@ export class WeftDialog extends Modal {
       this.links.set(file.path, { ...link, base });
       new Notice(plan.kind === "send" ? "New strokes saved in Weft." : "Local page updated.");
       this.close();
-    });
+    }, plan.kind === "send" ? link.document : undefined);
   }
 }
