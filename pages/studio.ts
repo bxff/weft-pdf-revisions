@@ -36,7 +36,8 @@ export class Studio {
   fork?: Ink;
 
   constructor(readonly frame: HTMLIFrameElement, private session: Session, author: string,
-    private changed: () => void, private preserve: (page: Ink) => Promise<void>) {
+    private changed: () => void, private preserve: (page: Ink) => Promise<void>,
+    replace?: () => void) {
     if (!WEFT_EDITOR_CONFIGURED) {
       this.error = "This build needs a tldraw license for desktop use.";
       return;
@@ -53,7 +54,20 @@ export class Studio {
       if (this.closed) return;
       frame.onload = () => {
         const page = session.page;
-        if (this.closed || !page || this.displayed) return this.fail();
+        if (this.closed) return;
+        // Splitting a pane can detach and reinsert this iframe. Its new
+        // document has no port. Only reopen a fully saved, idle editor, and
+        // only in a fresh frame built by the host from the bundled source.
+        if (this.displayed) {
+          const reopen = this.settled && !this.draining.size && frame.isConnected && replace;
+          this.close();
+          this.ready = false;
+          if (reopen) return reopen();
+          this.error = "The editor reloaded. Check the saved page. Recent input may be missing.";
+          this.changed();
+          return;
+        }
+        if (!page) return this.fail();
         const initial = snapshot(page);
         this.displayed = { page, revision: initial.revision };
         frame.contentWindow!.postMessage({ type: "weft:open", author, page: initial }, "*", [this.channel.port2]);
@@ -65,7 +79,13 @@ export class Studio {
   // A copy can be requested from any embed. Only the failed writer must
   // drop its suspended commit and reopen on the reloaded original.
   get copied() {
-    return !!this.saving && this.session.state === "loading" && !this.session.page;
+    return !this.closed && !!this.saving && this.session.state === "loading" && !this.session.page;
+  }
+
+  // The old document can no longer drain. A user may reopen the last
+  // verified page once any staged write has been resolved.
+  get canReopen() {
+    return this.closed && !!this.error && !this.fork && this.session.state === "saved" && !this.session.dirty;
   }
 
   get settled() {

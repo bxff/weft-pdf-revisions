@@ -33,16 +33,16 @@ async function open(t) {
   };
   const session = new Session(io, author);
   await session.refresh();
-  async function mount() {
+  async function mount(replace) {
     const opened = Promise.withResolvers();
     const attributes = {};
     const frame = {
-      isConnected: true, remove() { this.isConnected = false; },
+      opened: 0, isConnected: true, remove() { this.isConnected = false; },
       setAttribute(k, v) { attributes[k] = v; },
       set srcdoc(source) { assert.equal(source, "<html></html>"); this.onload(); },
-      contentWindow: { postMessage(payload, origin, [port]) { opened.resolve({ payload, origin, port }); } },
+      contentWindow: { postMessage(payload, origin, [port]) { frame.opened++; opened.resolve({ payload, origin, port }); } },
     };
-    const studio = new Studio(frame, session, author, () => studio.update(), async page => io.preserved.push(page));
+    const studio = new Studio(frame, session, author, () => studio.update(), async page => io.preserved.push(page), replace);
     const release = session.watch(() => {
       if (studio.copied) studio.close();
       else if (frame.isConnected) studio.update();
@@ -154,4 +154,61 @@ test("saving a failed draft from a sibling releases its writer and allows a fres
   await until(() => reopened.messages.some(m => m.type === "result" && m.ok));
   assert.deepEqual(io.file, next.bytes);
   assert.equal(session.state, "saved");
+});
+
+test("moving a saved embed can request a fresh frame but never reuses its channel", async t => {
+  const { mount, io } = await open(t);
+  let replacements = 0;
+  const replace = () => { replacements++; };
+  const a = await mount(replace);
+  a.frame.onload();
+  assert.equal(replacements, 1);
+  assert.equal(a.frame.opened, 1);
+  assert.equal(a.frame.isConnected, false);
+  a.frame.onload();
+  assert.equal(replacements, 1);
+  assert.equal(io.writes, 0);
+
+  const b = await mount(replace);
+  b.send({ type: "busy" });
+  await until(() => b.studio.busy);
+  b.frame.onload();
+  assert.equal(replacements, 1);
+  assert.equal(b.frame.opened, 1);
+  assert.equal(b.studio.ready, false);
+  assert.ok(b.studio.error);
+  assert.equal(b.frame.isConnected, false);
+  assert.equal(b.studio.canReopen, true);
+  b.send({ type: "ready", revision: b.revision });
+  b.send({ type: "idle", revision: b.revision });
+  const c = await mount();
+  assert.equal(c.studio.settled, true);
+  assert.equal(b.studio.ready, false);
+  assert.equal(b.studio.busy, true);
+  assert.equal(io.writes, 0);
+});
+
+test("an iframe reload retires the port but leaves an interrupted write recoverable", async t => {
+  const { mount, io, session, edit } = await open(t);
+  const a = await mount(() => assert.fail("automatic reopening with a pending edit"));
+  const change = edit(a, 73);
+  io.fail = true;
+  a.send(change);
+  await until(() => session.state === "failed");
+  a.frame.onload();
+  assert.equal(a.studio.canReopen, false);
+  assert.equal(session.dirty, true);
+  io.fail = false;
+  await session.retry();
+  assert.equal(a.studio.canReopen, true);
+  assert.deepEqual(io.file, change.bytes);
+  const sibling = await mount();
+  const newer = edit(sibling, 81);
+  sibling.send(newer);
+  await until(() => sibling.messages.length === 1);
+  assert.equal(a.studio.canReopen, true);
+  const b = await mount();
+  assert.equal(b.studio.settled, true);
+  assert.deepEqual(io.file, newer.bytes);
+  assert.equal(io.writes, 2);
 });

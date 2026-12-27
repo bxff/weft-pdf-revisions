@@ -68,6 +68,7 @@ export function mount(host: HTMLElement, file: TFile, pages: Pages, open?: () =>
   };
   let studio: Studio | undefined;
   let releasing = false;
+  let reopened = false;
   const sync = button("Review Weft sync", "refresh-cw", () => {
     const current = studio;
     void current?.drain().then(ok => {
@@ -88,7 +89,7 @@ export function mount(host: HTMLElement, file: TFile, pages: Pages, open?: () =>
   }
   retry.onclick = () => {
     if (session.state === "failed") void session.retry();
-    else if (!studio?.busy) reset();
+    else if (studio?.canReopen || !studio?.busy) reset();
     else void studio.drain();
   };
   copy.onclick = () => {
@@ -111,7 +112,11 @@ export function mount(host: HTMLElement, file: TFile, pages: Pages, open?: () =>
     }
     if (session.page && !studio && !releasing) {
       const frame = panel.createEl("iframe", { attr: { title: "Weft editor" } });
-      studio = new Studio(frame, session, pages.author, render, page => pages.preserve(page));
+      studio = new Studio(frame, session, pages.author, render, page => pages.preserve(page),
+        reopened ? undefined : () => {
+          reopened = true;
+          reset();
+        });
     }
     studio?.update();
     panel.hidden = !session.page;
@@ -123,7 +128,9 @@ export function mount(host: HTMLElement, file: TFile, pages: Pages, open?: () =>
     }
     status.setText(message);
     copy.hidden = !studio?.fork && !(session.dirty && ["failed", "conflict"].includes(session.state));
-    retry.hidden = session.state !== "failed" && !studio?.slow && !(studio?.error && !studio.fork);
+    retry.setText(studio?.canReopen ? "Reopen saved page" : "Retry");
+    retry.hidden = session.state !== "failed" && (session.state !== "saved" ||
+      !studio?.slow && !(studio?.error && !studio.fork));
     sync.hidden = !pages.weft?.linked(file);
     sync.disabled = !studio?.settled;
   }
