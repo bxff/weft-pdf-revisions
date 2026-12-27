@@ -6,6 +6,8 @@ import { ViewPlugin } from "@codemirror/view";
 import { isPage, Pages } from "./files";
 import { blank } from "./ink";
 import { mount } from "./view";
+import { Links } from "./links";
+import { WeftDialog, type Intent } from "./dialog";
 
 const viewType = "weft-pages";
 
@@ -17,7 +19,7 @@ class PageView extends EditableFileView {
   async onLoadFile(file: TFile) {
     this.release?.();
     this.contentEl.addClass("weft-page-file");
-    this.release = mount(this.contentEl, file, this.pages.get(file));
+    this.release = mount(this.contentEl, file, this.pages);
   }
   async onUnloadFile() {
     this.release?.();
@@ -42,7 +44,7 @@ function resolve(app: App, el: HTMLElement, source: string) {
 
 function attach(app: App, pages: Pages, host: HTMLElement, file: TFile) {
   host.addClass("weft-page-embed");
-  const release = mount(host, file, pages.get(file),
+  const release = mount(host, file, pages,
     () => { void app.workspace.getLeaf("tab").openFile(file); });
   return () => {
     release();
@@ -88,11 +90,22 @@ function preview(app: App, pages: Pages) {
 
 export default class WeftPages extends Plugin {
   private pages!: Pages;
+  private dialog?: WeftDialog;
+  private links = new Links(this.app);
+
+  private open(intent: Intent) {
+    this.dialog?.close();
+    this.dialog = new WeftDialog(this.app, this.pages, this.links, intent);
+    this.dialog.open();
+  }
+
+  onunload() { this.dialog?.close(); }
 
   async onload() {
     const dir = this.manifest.dir ?? this.app.vault.configDir + "/plugins/" + this.manifest.id;
     const pages = this.pages = new Pages(this.app, dir + "/recovery",
-      file => new Notice("Saved " + file.path));
+      file => new Notice("Saved " + file.path),
+      { linked: file => this.links.get(file.path) !== undefined, review: file => this.open({ file }) });
     this.registerView(viewType, leaf => new PageView(leaf, pages));
     this.registerExtensions(["rm"], viewType);
     this.registerEditorExtension(preview(this.app, pages));
@@ -109,8 +122,19 @@ export default class WeftPages extends Plugin {
     });
     const changed = (file: unknown) => { if (file instanceof TFile) pages.changed(file); };
     this.registerEvent(this.app.vault.on("modify", changed));
-    this.registerEvent(this.app.vault.on("delete", changed));
-    this.registerEvent(this.app.vault.on("rename", changed));
+    const moved = (from: string, to?: string) => {
+      try { this.links.move(from, to); }
+      catch { new Notice("Could not save Weft links. Local pages are still available."); }
+    };
+    this.registerEvent(this.app.vault.on("delete", file => { moved(file.path); changed(file); }));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => { moved(oldPath, file.path); changed(file); }));
+
+    this.addCommand({
+      id: "import", name: "Insert a page from Weft",
+      editorCallback: (editor, ctx) => {
+        if (ctx.file) this.open({ note: ctx.file, insert: this.inserter(editor, ctx) });
+      },
+    });
 
     this.addCommand({
       id: "insert-new", name: "Insert new handwritten page",

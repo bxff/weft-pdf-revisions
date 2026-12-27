@@ -19,7 +19,8 @@ export class Pages {
   private sessions = new WeakMap<TFile, Session>();
   readonly author: string;
 
-  constructor(private app: App, private directory: string, private copied: (file: TFile) => void) {
+  constructor(private app: App, private directory: string, private copied: (file: TFile) => void,
+    readonly weft?: { linked: (file: TFile) => boolean; review: (file: TFile) => void }) {
     this.author = authorId(app);
   }
 

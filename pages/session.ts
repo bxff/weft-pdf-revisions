@@ -98,6 +98,14 @@ export class Session {
     this.change(next);
   }
 
+  async accept(expected: Ink, next: Ink) {
+    if (this.state !== "saved" || this.page !== expected) throw Error("Page changed");
+    this.history = [];
+    this.change(next);
+    await this.settled;
+    if (this.page !== next || this.dirty || this.state !== "saved") throw Error("Update interrupted");
+  }
+
   private change(next: Ink) {
     this.page = next;
     this.show("saving");

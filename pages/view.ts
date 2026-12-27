@@ -2,7 +2,8 @@ import { Notice, setIcon, setTooltip, type TFile } from "obsidian";
 import { PenColor, type Line } from "@weft/rm-format";
 import { getStyleFn, penColorRgb, penToBrush } from "@weft/rm-ink/pure";
 import { maxSamples, type Ink, type Sample } from "./ink";
-import type { Session, State } from "./session";
+import type { State } from "./session";
+import type { Pages } from "./files";
 
 function paint(ctx: CanvasRenderingContext2D, line: Line) {
   const brush = penToBrush(line.tool);
@@ -25,13 +26,23 @@ function paint(ctx: CanvasRenderingContext2D, line: Line) {
   ctx.globalAlpha = 1;
 }
 
+export function paintPage(paper: HTMLCanvasElement, page: Ink) {
+  paper.width = page.width;
+  paper.height = page.height;
+  const ctx = paper.getContext("2d")!;
+  ctx.translate(page.width / 2, 0);
+  ctx.lineCap = "round";
+  for (const line of page.lines) paint(ctx, line);
+}
+
 const messages: Record<State, string> = {
   loading: "Opening…", saved: "Saved locally", saving: "Saving…", copying: "Copying…",
   conflict: "File changed. Your ink is separate.", failed: "File unavailable or save interrupted.",
   unsupported: "This editor supports standalone v6 ink pages only.",
 };
 
-export function mount(host: HTMLElement, file: TFile, session: Session, open?: () => void) {
+export function mount(host: HTMLElement, file: TFile, pages: Pages, open?: () => void) {
+  const session = pages.get(file);
   const root = host.createDiv({ cls: "weft-page" });
   root.setAttribute("contenteditable", "false");
   const bar = root.createDiv({ cls: "weft-page-tools" });
@@ -57,6 +68,7 @@ export function mount(host: HTMLElement, file: TFile, session: Session, open?: (
     try { session.undo(); }
     catch { new Notice("Could not undo that stroke. The file is unchanged."); }
   });
+  const sync = button("Review Weft sync", "refresh-cw", () => pages.weft?.review(file));
   if (open) button("Open page", "expand", open);
   const paper = root.createEl("canvas", { attr: { "aria-label": "Handwriting" } });
   const ctx = paper.getContext("2d")!;
@@ -75,6 +87,8 @@ export function mount(host: HTMLElement, file: TFile, session: Session, open?: (
     status.setText(messages[session.state]);
     copy.hidden = !session.dirty || !["failed", "conflict"].includes(session.state);
     retry.hidden = session.state !== "failed";
+    sync.hidden = !pages.weft?.linked(file);
+    sync.disabled = session.state !== "saved";
     undo.disabled = !session.canUndo;
     blue.disabled = black.disabled = !session.editable;
     paper.hidden = !page;
@@ -82,11 +96,7 @@ export function mount(host: HTMLElement, file: TFile, session: Session, open?: (
       active = undefined;
       displayed = page;
       if (!page) return;
-      paper.width = page.width;
-      paper.height = page.height;
-      ctx.translate(page.width / 2, 0);
-      ctx.lineCap = "round";
-      for (const line of page.lines) paint(ctx, line);
+      paintPage(paper, page);
     }
   }
 

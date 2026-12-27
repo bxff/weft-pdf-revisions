@@ -84,17 +84,23 @@ export function decode(bytes: Uint8Array) {
 
 export type Ink = ReturnType<typeof decode>;
 
+// Derive speed and direction from the exact float32 coordinates the file retains.
+// A later sync review must be able to reproduce these samples without rounding drift.
+export function fineliner(samples: Sample[], color: PenColor): Line {
+  requireInk(samples.length <= maxSamples && (color === PenColor.BLACK || color === PenColor.BLUE));
+  const coords = samples.map(p => ({ x: Math.fround(p.x), y: Math.fround(p.y) }));
+  const points = polylineToPoints(coords, { width: 28 });
+  points.forEach((p, i) => { p.pressure = Math.round(samples[i].pressure * 255); });
+  return { kind: "line", tool: Pen.FINELINER_2, color, timestamp: crdtId(0, 0),
+    moveId: null, startingLength: 0, thicknessScale: 1, points };
+}
+
 export function draw(page: Ink, samples: Sample[], color: PenColor, authorUuid: string) {
   requireInk(samples.length > 0 && samples.length <= maxSamples &&
     samples.every(p => Math.abs(p.x) <= page.width / 2 && p.y >= 0 && p.y <= page.height &&
       p.pressure >= 0 && p.pressure <= 1));
-  const points = polylineToPoints(samples, { width: 28 });
-  points.forEach((p, i) => { p.pressure = Math.round(samples[i].pressure * 255); });
   const doc = page.doc.forkForInkEdits();
-  const { itemId } = doc.appendLine({
-    kind: "line", tool: Pen.FINELINER_2, color, timestamp: crdtId(0, 0),
-    moveId: null, startingLength: 0, thicknessScale: 1, points,
-  }, { authorUuid, parentId: page.layer });
+  const { itemId } = doc.appendLine(fineliner(samples, color), { authorUuid, parentId: page.layer });
   const next = decode(doc.serialize());
   requireInk(next.lines.length === page.lines.length + 1);
   return { next, itemId };
