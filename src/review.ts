@@ -95,7 +95,7 @@ export class Review extends Modal {
     }
     new Setting(this.contentEl)
       .addButton((button) => button.setButtonText("Change connection").onClick(this.reconnect))
-      .addButton((button) => button.setButtonText("Refresh").onClick(() => this.load()));
+      .addButton((button) => button.setButtonText("Refresh").onClick(() => this.load(selected)));
   }
 
   private selectOriginal(books: Book[], selected: string) {
@@ -155,6 +155,16 @@ export class Review extends Modal {
         if (this.controller.signal.aborted) return;
         status.remove();
         this.failure(error);
+        if (error instanceof ReviewConflict || error instanceof ConnectionError) {
+          action.settingEl.remove();
+          const footer = this.contentEl.createDiv({ cls: "modal-button-container" });
+          const recover = new ButtonComponent(footer).setCta();
+          if (error instanceof ConnectionError)
+            recover.setButtonText("Change connection").onClick(this.reconnect);
+          else recover.setButtonText("Refresh originals").onClick(() => this.load(book.id));
+          recover.buttonEl.focus();
+          return;
+        }
         compare.setButtonText("Compare").setDisabled(false);
         search?.setDisabled(false);
         picker.setDisabled(false);
@@ -204,7 +214,8 @@ export class Review extends Modal {
     const suggested = name && name !== source.name ? name : source.name + " (revised)";
     this.contentEl.empty();
     this.contentEl.createEl("p", {
-      text: "Copy notes from “" + source.name + "”. The original stays in Weft.",
+      text:
+        "Copy notes from “" + source.label + "”. The new PDF will be saved beside the original.",
     });
     const controls = this.contentEl.createEl("fieldset", { cls: "weft-revision-controls" });
     const nameRow = new Setting(controls).setName("New PDF name");
